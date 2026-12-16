@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import {
   chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, writeFile,
 } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import {
@@ -76,9 +77,13 @@ async function actualCoreProxyBase(pid) {
   return value;
 }
 
-export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot }) {
+export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot, pluginArchive }) {
   assert.equal(process.env.BOTMUX_FENCED_RUN, '1');
   assert(path.isAbsolute(coreCli) && path.isAbsolute(pluginRoot));
+  if (pluginArchive) {
+    assert(path.isAbsolute(pluginArchive.archive) && /^sha512-[A-Za-z0-9+/]+={0,2}$/.test(pluginArchive.integrity));
+    assert(path.isAbsolute(pluginArchive.lifecycleMarker));
+  }
   const outerHome = process.env.HOME;
   assert(outerHome && path.isAbsolute(outerHome));
   const home = await mkdtemp(path.join(outerHome, 'dingtalk-dual-home-'));
@@ -194,6 +199,7 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
     BOTMUX_DASHBOARD_PORT: String(dashboardPort),
     BOTMUX_WEB_PROXY_BASE_PORT: String(webProxyBasePort),
     NO_PROXY: '127.0.0.1,localhost',
+    ...(pluginArchive ? { npm_config_offline: 'true' } : {}),
   };
   const core = (args, options = {}) => execute(process.execPath, [coreCli, ...args], { env, cwd: home, ...options });
   let origin = `http://127.0.0.1:${dashboardPort}`;
@@ -228,7 +234,7 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
   let serviceStarted = false;
   let stage = 'startup';
   try {
-    console.log('[dual] start isolated Core and install/enable the linked plugin');
+    console.log(`[dual] start isolated Core and install/enable the ${pluginArchive ? 'verified tarball' : 'linked'} plugin`);
     daemonStarted = true;
     await core(['start', '--allow-empty'], { timeoutMs: 120_000 });
     const actualDashboardPort = await waitFor('actual Dashboard port', async () => {
@@ -241,7 +247,28 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
       try { return (await fetch(`${origin}/__health`, { signal: AbortSignal.timeout(1_000) })).ok; }
       catch { return false; }
     });
-    await core(['plugin', 'install', pluginRoot, '--link']);
+    let installMode = 'link';
+    if (pluginArchive) {
+      const registryFile = path.join(configHome, 'plugins-registry.json');
+      const registry = JSON.parse(await readFile(registryFile, 'utf8').catch(() => '{"revision":0}'));
+      const revision = registry.revision ?? 0;
+      assert(Number.isSafeInteger(revision) && revision >= 0);
+      const packageManifest = JSON.parse(await readFile(path.join(pluginRoot, 'package.json'), 'utf8'));
+      const guard = {
+        id: 'dingtalk', packageName: packageManifest.name, version: packageManifest.version,
+        expectedState: null,
+        authorityDigest: createHash('sha256').update(dashboardToken).digest('hex'),
+        expectedRevision: createHash('sha256').update(`plugin-registry-revision:${revision}`).digest('hex'),
+        integrity: pluginArchive.integrity,
+      };
+      await core(['plugin', 'install-verified', `file:${pluginArchive.archive}`, '--guard-json', JSON.stringify(guard)]);
+      installMode = 'verified-tarball';
+      assert(!existsSync(pluginArchive.lifecycleMarker), 'dual guarded install must not execute the tarball preinstall');
+      assert(!existsSync(path.join(configHome, 'plugins', 'dingtalk', 'node_modules')));
+      assert(existsSync(path.join(configHome, 'plugins', 'dingtalk', 'dist', 'LICENSE')));
+    } else {
+      await core(['plugin', 'install', pluginRoot, '--link']);
+    }
     await core(['plugin', 'enable', 'dingtalk']);
     const initialStatus = await core(['dingtalk-plugin', 'status', '--json']);
     assert.equal(JSON.parse(initialStatus.stdout).length, 2);
@@ -388,6 +415,7 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
 
     console.log(JSON.stringify({
       result: 'PASS',
+      installMode,
       connections: 2,
       gatewayPids: [restartedA.gateway.pid, generationB.gateway.pid],
       corePids: [restartedA.core.pid, generationB.core.pid],

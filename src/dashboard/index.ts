@@ -1,4 +1,11 @@
-import { createElement, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  configureDingtalkReact,
+  h,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type DingtalkReact,
+} from './react-runtime.js';
 import {
   bindDingtalkStore,
   dingtalkStore,
@@ -17,18 +24,18 @@ import {
 
 export interface DingtalkPluginDashboardProps {
   pluginId: string;
-  api: { serviceFetch: DingtalkServiceFetch };
+  api: { react: DingtalkReact; serviceFetch: DingtalkServiceFetch };
   locale?: DingtalkLocale;
 }
 
-const h = createElement;
 /** Host scanner mounts this at #/plugins/dingtalk. This .ts entry intentionally
- * uses createElement so the mandated filename needs no JSX loader exception. */
+ * uses the local h factory so the mandated filename needs no JSX loader exception. */
 export default function DingtalkPluginDashboard({
   pluginId,
   api,
   locale,
 }: DingtalkPluginDashboardProps) {
+  configureDingtalkReact(api.react);
   const [selectedId, setSelectedId] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const snapshot = useSyncExternalStore(dingtalkStore.subscribe, dingtalkStore.snapshot, dingtalkStore.snapshot);

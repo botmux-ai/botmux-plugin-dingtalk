@@ -24,9 +24,11 @@ botmux plugin enable dingtalk
 botmux plugin service start dingtalk
 ```
 
-`--link` 适合本地开发，Core 会读取当前 checkout 的 `dist/`；修改源码后需重新构建并重启该插件 service。当前 ca7 的非 link 安装器只复制 `dist/`，不会保留生产 `node_modules`，所以本包在 ca7 上仅完成 `--link` 路径的端到端验收；普通本地目录或 npm 安装会在加载时因无法解析 external SDK 而明确失败。正式非 link 发布前，Core 安装器必须保留/准备生产依赖，或另行评审自包含发布物；不要为此把主仓源码 bundle 进插件。
+`--link` 适合本地开发，Core 会读取当前 checkout 的 `dist/`；修改源码后需重新构建并重启该插件 service。发布物将公开 SDK、ws 和 zod 打包进 `dist/`，Dashboard 复用宿主 `api.react`，不携带第二份 React；不声明生产 npm 依赖。ws 可选原生加速模块固定使用可移植的纯 JS fallback。第三方许可证逐字保存在 `dist/licenses/`，因此非 link 安装只复制 `dist/` 也能运行，tarball 的 SHA-512 覆盖插件自身的完整运行闭包；Node 内建与宿主 React 属于 Core 信任边界。
 
-包发布到 npm 或插件市场是后续发布操作，不由构建或测试自动执行。发布后才可使用对应的包名安装命令；本地源码验证不依赖发布。
+自包含 tarball 必须写为 `file:/absolute/path/package.tgz` 以进入 npm 包安装路径。正式确认安装使用 Core 生成的 guard 执行 `botmux plugin install-verified ... --guard-json ...`，不要绕过 SRI 或手工伪造确认。构建和测试不会自动发布包。
+
+源码开发需要能解析公开 SDK；SDK 尚未发布时，可在本机显式提供兼容 checkout：`npm install --ignore-scripts --no-save /absolute/path/to/core/packages/native-gateway-sdk`。该本地包只参与开发构建，不会成为 tarball 的运行时依赖。
 
 ## 首次配置与 secret
 
@@ -120,6 +122,7 @@ npm run typecheck
 npm run build
 npm run validate
 npm run test:unit
+npm run test:browser
 ```
 
 构建生成：
@@ -131,10 +134,12 @@ dist/cli/index.js
 dist/cli/commands.json
 dist/dashboard/index.js
 dist/dashboard/summary.json
+dist/LICENSE
+dist/licenses/
 dist/types/
 ```
 
-`@botmux-ai/native-gateway-sdk`、`react`、`react-dom`、`ws`、`zod` 始终 external。`validate` 检查 manifest、产物、依赖边界、绝对 checkout 路径和公开文本中的敏感来源信息。
+`@botmux-ai/native-gateway-sdk`、ws、zod 作为开发期依赖打包进 Node 入口；Dashboard 使用宿主 `api.react`，Node 内建模块保持 external。`dist/licenses/` 保存所有实际打包包的许可证。`validate` 检查 manifest、无生产依赖、许可清单、可选原生模块隔离、4 MiB dist 体积预算、绝对 checkout 路径和公开文本中的敏感来源信息。
 
 ### 真实 Core 离线集成
 
@@ -148,4 +153,16 @@ npm run test:integration
 
 若 `BOTMUX_CORE_CLI` 省略，默认使用 `$BOTMUX_CORE_CHECKOUT/dist/cli.js`。脚本先构建并校验插件，再进入一次 fenced-run，在同一个临时 HOME 中执行真实的插件安装、启用、service 启停、连接 start/restart/stop、Dashboard 摘要请求和 CLI 调用。DingTalk Stream/HTTP 与 agent CLI 是本地 fake；专用 Core、sourceIdentity 的签名证明、trigger/result 和状态持久化使用真实实现。
 
+真实非 link tarball 验收使用：
+
+```bash
+BOTMUX_CORE_CHECKOUT=/absolute/path/to/core \
+BOTMUX_CORE_CLI=/absolute/path/to/core/dist/cli.js \
+npm run test:integration:tarball
+```
+
+该模式用 `npm pack --ignore-scripts` 生成真实 tarball，在隔离 HOME 中计算最终字节的 SHA-512，经 `plugin install-verified file:<tgz> --guard-json <guard>` 离线安装。它验证单字节篡改拒绝、故意注入的 preinstall 不产生副作用、安装目录无 `node_modules`、四个入口从安装后的 `dist/` 加载，并继续执行同一套真实收发与生命周期流程。
+
 集成后半段使用独立临时 HOME 启动两条连接，核对 gateway/dedicated Core 进程分离、100 端口 proxy range 不重叠、消息隔离、A 停止后 B 续聊，以及 controller 描述文件/tokenFile 生命周期。实际 Core range 探针目前依赖 Linux `/proc`，其它平台会明确失败而不是静默跳过。测试不需要真实 DingTalk 凭据，不访问真实 DingTalk，也不接触宿主 daemon。
+
+`npm run test:browser` 使用真实 Chromium 加载安装产物中的 Dashboard URL，由测试宿主提供 `api.react` 和 renderer，实际渲染配置并读取日志；没有 Chromium 时会明确失败。`npm run test:release` 串起类型检查、构建、校验、单测、真实浏览器和 tarball 集成，作为发布前完整门禁。

@@ -1,4 +1,5 @@
 import React from 'react';
+import { configureDingtalkReact } from '../src/dashboard/react-runtime.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,11 +88,12 @@ function pluginFetch(connections: DingtalkConnectionDto[] = [row]) {
   return { calls, fetcher };
 }
 async function mountPlugin(fetcher: DingtalkServiceFetch, locale: DingtalkLocale = 'zh', pluginId = 'dingtalk') {
-  const page = await mount(React.createElement(DingtalkPluginDashboard, { pluginId, api: { serviceFetch: fetcher }, locale }));
+  const page = await mount(React.createElement(DingtalkPluginDashboard, { pluginId, api: { react: React, serviceFetch: fetcher }, locale }));
   await act(async () => { await dingtalkStore.refresh(); });
   return page;
 }
 beforeEach(() => {
+  configureDingtalkReact(React);
   vi.stubGlobal('window', fakeWindow());
   vi.stubGlobal('location', window.location);
   vi.stubGlobal('history', window.history);

@@ -1,6 +1,7 @@
 import React from 'react';
+import { configureDingtalkReact } from '../src/dashboard/react-runtime.js';
 import TestRenderer, { act } from 'react-test-renderer';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DingtalkConnectionDto, DingtalkConfigViewDto } from '../src/im/dingtalk/contract/dashboard-dto.js';
 import {
   createDingtalkApi,
@@ -49,6 +50,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 let renderer: TestRenderer.ReactTestRenderer | undefined;
+beforeEach(() => { configureDingtalkReact(React); });
 afterEach(async () => {
   if (renderer) await act(async () => renderer!.unmount());
   renderer = undefined;

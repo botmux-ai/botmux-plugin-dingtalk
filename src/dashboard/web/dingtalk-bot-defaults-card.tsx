@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from '../react-runtime.js';
 import type {
   DingtalkConfigPatchDto,
   DingtalkConfigViewDto,
