@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "dingtalk",
+  "displayName": "DingTalk",
+  "package": "@botmux-ai/plugin-dingtalk",
+  "description": "DingTalk IM channel with per-connection gateways, isolated native cores and host-admin connection management",
+  "categories": [
+    "integration",
+    "messaging"
+  ],
+  "compatibility": {
+    "nativeGatewayProtocol": 1
+  },
+  "dashboard": {
+    "summary": 1
+  },
+  "source": {
+    "repository": "https://github.com/botmux-ai/botmux-plugin-dingtalk",
+    "license": "MIT"
+  }
+}

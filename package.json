@@ -1,0 +1,79 @@
+{
+  "name": "@botmux-ai/plugin-dingtalk",
+  "version": "0.1.0",
+  "description": "Official Botmux DingTalk IM channel plugin with isolated per-connection gateways and dedicated native cores",
+  "type": "module",
+  "keywords": [
+    "botmux-plugin",
+    "botmux",
+    "dingtalk",
+    "im",
+    "channel",
+    "messaging"
+  ],
+  "homepage": "https://github.com/botmux-ai/botmux-plugin-dingtalk#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/botmux-ai/botmux-plugin-dingtalk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/botmux-ai/botmux-plugin-dingtalk/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "dist/",
+    "docs/",
+    "README.md",
+    "LICENSE",
+    "plugin.json"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "botmux": {
+    "schemaVersion": 1,
+    "id": "dingtalk",
+    "displayName": "DingTalk",
+    "description": "DingTalk IM channel with per-connection gateways, isolated native cores and host-admin connection management",
+    "service": {
+      "mode": "auto",
+      "hostAdminOnly": true,
+      "maxBodyBytes": 65536,
+      "nativeGateway": 1
+    },
+    "dashboard": {
+      "summary": 1
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node ./scripts/build.mjs",
+    "validate": "node ./scripts/validate.mjs",
+    "test:unit": "vitest run",
+    "test:integration": "node ./scripts/test-integration.mjs",
+    "test": "npm run typecheck && npm run build && npm run validate && npm run test:unit && npm run test:integration"
+  },
+  "dependencies": {
+    "@botmux-ai/native-gateway-sdk": "^0.0.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "ws": "^8.19.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.19",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/react-test-renderer": "^19.1.0",
+    "@types/ws": "^8.18.1",
+    "esbuild": "^0.28.2",
+    "react-test-renderer": "^19.2.7",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

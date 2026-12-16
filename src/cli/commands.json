@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "commands": [
+    {
+      "name": "dingtalk",
+      "description": "Manage DingTalk connections, pairing, status, logs, and identity"
+    },
+    {
+      "name": "dingtalk-plugin",
+      "description": "Manage the DingTalk plugin during the built-in command compatibility window"
+    }
+  ]
+}
