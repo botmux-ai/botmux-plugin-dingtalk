@@ -1,4 +1,5 @@
 import React from 'react';
+import { configureDingtalkReact } from '../src/dashboard/react-runtime.js';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DingtalkPluginDashboard from '../src/dashboard/index.js';
@@ -33,6 +34,7 @@ let renderer: TestRenderer.ReactTestRenderer | undefined;
 let windowEvents: EventTarget;
 let documentEvents: EventTarget;
 beforeEach(() => {
+  configureDingtalkReact(React);
   windowEvents = new EventTarget();
   documentEvents = new EventTarget();
   vi.stubGlobal('window', {
@@ -64,7 +66,7 @@ async function mount(fetcher: ReturnType<typeof vi.fn>, rows = [baseRow]) {
   });
   await act(async () => {
     renderer = TestRenderer.create(React.createElement(DingtalkPluginDashboard, {
-      pluginId: 'dingtalk', api: { serviceFetch: fetcher }, locale: 'en',
+      pluginId: 'dingtalk', api: { react: React, serviceFetch: fetcher }, locale: 'en',
     }));
   });
   return renderer!;
@@ -145,7 +147,7 @@ describe('DingTalk standalone plugin Dashboard', () => {
     });
     await act(async () => {
       renderer = TestRenderer.create(React.createElement(DingtalkPluginDashboard, {
-        pluginId: 'dingtalk', api: { serviceFetch: fetcher }, locale: 'en',
+        pluginId: 'dingtalk', api: { react: React, serviceFetch: fetcher }, locale: 'en',
       }));
     });
     expect(dingtalkStore.snapshot().enabled).toBe(true);

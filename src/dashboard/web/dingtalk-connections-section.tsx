@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from '../react-runtime.js';
 import type { DingtalkStore } from './dingtalk-store.js';
 import { createDingtalkTranslator, type DingtalkTranslator } from './dingtalk-i18n.js';
 import { dingtalkConnectionLabel, dingtalkStatusKey } from './dingtalk-bot-defaults-card.js';

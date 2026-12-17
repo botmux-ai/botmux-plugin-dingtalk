@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { builtinModules, createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,24 +11,31 @@ const require = createRequire(import.meta.url);
 const { build } = require('esbuild');
 const packageJson = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
-const external = [
+// The Core installer copies only dist/. Runtime packages are therefore bundled,
+// and are development dependencies rather than install-time registry requests.
+const bundled = [
   '@botmux-ai/native-gateway-sdk',
-  'react',
-  'react-dom',
   'ws',
   'zod',
 ];
-const expectedDependencies = new Set(Object.keys(packageJson.dependencies ?? {}));
-if (expectedDependencies.size !== external.length || !external.every(name => expectedDependencies.has(name))) {
-  throw new Error(`Runtime dependencies must exactly match the external allowlist: ${external.join(', ')}`);
+const testOnly = ['react', 'react-dom'];
+const optionalExternal = new Set(['bufferutil', 'utf-8-validate']);
+const nodeBuiltins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
+const development = new Set(Object.keys(packageJson.devDependencies ?? {}));
+if (Object.keys(packageJson.dependencies ?? {}).length !== 0
+  || ![...bundled, ...testOnly].every(name => development.has(name))) {
+  throw new Error('Runtime bundle and UI test sources must be development dependencies; production dependencies must be empty.');
 }
 
-const entries = [
+const nodeEntries = [
   ['src/service/index.ts', 'dist/service/index.js'],
   ['src/service/runner.ts', 'dist/service/runner.js'],
   ['src/cli/index.ts', 'dist/cli/index.js'],
+];
+const browserEntries = [
   ['src/dashboard/index.ts', 'dist/dashboard/index.js'],
 ];
+const entries = [...nodeEntries, ...browserEntries];
 for (const [input] of entries) {
   try {
     const stat = await lstat(path.join(root, input));
@@ -42,51 +50,82 @@ if (distStat?.isSymbolicLink()) throw new Error('Refusing to replace a symbolic-
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 
-/** Keep every runtime package external and every bundled input inside src/. */
-const dependencyBoundary = {
-  name: 'dingtalk-dependency-boundary',
+/** Plugin sources stay inside src/; only declared packages may enter Node bundles. */
+const dependencyBoundary = ({ browser = false } = {}) => ({
+  name: browser ? 'dingtalk-browser-dependency-boundary' : 'dingtalk-node-dependency-boundary',
   setup(buildApi) {
     buildApi.onResolve({ filter: /.*/ }, args => {
       if (args.kind === 'entry-point') return undefined;
-      if (args.path.startsWith('node:')) return { path: args.path, external: true };
-      if (path.isAbsolute(args.path)) {
-        throw new Error(`Absolute imports are not portable: ${args.path}`);
+      if (nodeBuiltins.has(args.path)) {
+        if (browser) throw new Error(`Dashboard browser build cannot import Node builtin: ${args.path}`);
+        return { path: args.path, external: true };
       }
+      if (path.isAbsolute(args.path)) throw new Error(`Absolute imports are not portable: ${args.path}`);
       if (args.path.startsWith('.')) {
-        const resolved = path.resolve(path.dirname(args.importer), args.path);
+        const importer = path.resolve(args.importer);
         const sourceRoot = path.join(root, 'src') + path.sep;
-        if (!resolved.startsWith(sourceRoot)) {
-          throw new Error(`Import escapes the plugin source tree: ${args.path}`);
+        if (importer.startsWith(sourceRoot)) {
+          const resolved = path.resolve(path.dirname(importer), args.path);
+          if (!resolved.startsWith(sourceRoot)) {
+            throw new Error(`Import escapes the plugin source tree: ${args.path}`);
+          }
         }
         return undefined;
       }
+      if (browser && args.path === 'react/jsx-runtime') {
+        return { path: path.join(root, 'src', 'dashboard', 'jsx-runtime.ts') };
+      }
+      if (browser) throw new Error(`Dashboard browser build cannot import a package: ${args.path}`);
       const packageName = args.path.startsWith('@')
         ? args.path.split('/').slice(0, 2).join('/')
         : args.path.split('/')[0];
-      if (!external.includes(packageName)) {
+      if (optionalExternal.has(packageName)) {
+        return { path: path.join(root, 'src', 'shared', 'ws-optional-native.ts') };
+      }
+      if (!bundled.includes(packageName)) {
         throw new Error(`Undeclared or non-runtime import is not allowed: ${args.path}`);
       }
-      return { path: args.path, external: true };
+      return undefined;
     });
   },
-};
+});
 
-const result = await build({
+const common = {
   absWorkingDir: root,
-  entryPoints: entries.map(([input]) => input),
   outdir: dist,
   outbase: 'src',
   bundle: true,
-  platform: 'node',
   format: 'esm',
-  target: 'node22',
-  jsx: 'automatic',
+  minify: true,
   sourcemap: true,
   sourcesContent: false,
+  // Keep a linked public SDK under its node_modules name in source maps instead
+  // of exposing the host's real checkout path.
+  preserveSymlinks: true,
   metafile: true,
-  plugins: [dependencyBoundary],
   logLevel: 'silent',
+};
+// esbuild wraps externalized CommonJS builtin requires. Bind those wrappers to
+// this ESM file without exposing a dependency search hook to optional packages.
+const nodeCjsBanner = 'import { createRequire as __botmuxCreateRequire } from "node:module"; const require = __botmuxCreateRequire(import.meta.url);';
+const nodeResult = await build({
+  ...common,
+  entryPoints: nodeEntries.map(([input]) => input),
+  platform: 'node',
+  target: 'node22',
+  jsx: 'automatic',
+  banner: { js: nodeCjsBanner },
+  plugins: [dependencyBoundary()],
 });
+const browserResult = await build({
+  ...common,
+  entryPoints: browserEntries.map(([input]) => input),
+  platform: 'browser',
+  target: 'es2022',
+  jsx: 'automatic',
+  plugins: [dependencyBoundary({ browser: true })],
+});
+const results = [nodeResult, browserResult];
 
 const copied = [
   ['src/cli/commands.json', 'dist/cli/commands.json'],
@@ -107,16 +146,50 @@ for (const [input, output] of copied) {
   await copyFile(source, path.join(root, output));
 }
 
-// Keep the raw metafile out of the published package. Validation only needs the
-// portable input/output relationship, not local paths or dependency sources.
-const portableMeta = { inputs: {}, outputs: {} };
-for (const [input, value] of Object.entries(result.metafile.inputs)) {
-  if (input.startsWith('src/')) portableMeta.inputs[input] = { bytes: value.bytes };
+// The installer retains only dist/, so preserve the plugin's own license too.
+await copyFile(path.join(root, 'LICENSE'), path.join(dist, 'LICENSE'));
+
+// Preserve each bundled package's license verbatim. Optional ws accelerators are
+// deliberately not bundled and therefore have no native binary/license payload.
+const bundledDependencies = [];
+for (const name of bundled) {
+  const packageFile = require.resolve(`${name}/package.json`);
+  const packageRoot = path.dirname(packageFile);
+  const pkg = JSON.parse(await readFile(packageFile, 'utf8'));
+  let licenseSource;
+  for (const candidate of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE']) {
+    const candidatePath = path.join(packageRoot, candidate);
+    const stat = await lstat(candidatePath).catch(() => undefined);
+    if (stat?.isFile() && !stat.isSymbolicLink()) { licenseSource = candidatePath; break; }
+  }
+  if (!licenseSource) throw new Error(`Bundled dependency ${name} has no regular LICENSE file.`);
+  const bytes = await readFile(licenseSource);
+  if (!bytes.length) throw new Error(`Bundled dependency ${name} has an empty license.`);
+  const filename = `${name.replace(/^@/, '').replace(/\//g, '--')}.txt`;
+  const relative = `dist/licenses/${filename}`;
+  await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
+  await copyFile(licenseSource, path.join(root, relative));
+  bundledDependencies.push({
+    name, version: pkg.version, license: pkg.license, licenseFile: relative,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  });
 }
-for (const [output, value] of Object.entries(result.metafile.outputs)) {
-  portableMeta.outputs[output] = {
-    imports: value.imports.map(item => ({ path: item.path, external: item.external })),
-  };
+
+// Keep the raw metafile out of the published package. Validation only needs the
+// portable input/output relationship and package identities, not local paths.
+const portableMeta = {
+  inputs: {}, outputs: {}, bundledDependencies,
+  optionalExternalImports: [],
+};
+for (const result of results) {
+  for (const [input, value] of Object.entries(result.metafile.inputs)) {
+    if (input.startsWith('src/')) portableMeta.inputs[input] = { bytes: value.bytes };
+  }
+  for (const [output, value] of Object.entries(result.metafile.outputs)) {
+    portableMeta.outputs[output] = {
+      imports: value.imports.map(item => ({ path: item.path, external: item.external === true })),
+    };
+  }
 }
 
 const tsc = process.execPath;
@@ -142,4 +215,6 @@ for (const [, output] of [...entries, ...copied]) {
   const stat = await lstat(path.join(root, output));
   if (!stat.isFile() || stat.size === 0) throw new Error(`Build did not produce ${output}`);
 }
-console.log(`Built ${entries.length} JavaScript entries, 2 descriptors, and TypeScript declarations in ${path.relative(root, dist)}/.`);
+const outputBytes = results.flatMap(result => Object.values(result.metafile.outputs))
+  .reduce((sum, item) => sum + (item.bytes ?? 0), 0);
+console.log(`Built ${nodeEntries.length} self-contained Node entries and ${browserEntries.length} browser entry, 2 descriptors, ${bundledDependencies.length} license notices, and declarations in ${path.relative(root, dist)}/ (${outputBytes} JS/map bytes).`);

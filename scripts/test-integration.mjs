@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, writeFile,
+  chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, writeFile,
 } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ import { publishFakeDingtalkMessage } from '../test/integration/fixtures/fake-di
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = fileURLToPath(import.meta.url);
 const isChild = process.argv.includes('--fenced-child');
+const tarballMode = process.argv.includes('--tarball') || process.env.BOTMUX_DINGTALK_INTEGRATION_TARBALL === '1';
 const coreCli = process.env.BOTMUX_CORE_CLI
   ?? (process.env.BOTMUX_CORE_CHECKOUT ? path.join(process.env.BOTMUX_CORE_CHECKOUT, 'dist', 'cli.js') : undefined);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -190,6 +192,7 @@ async function runFencedChild() {
     BOTMUX_DASHBOARD_PORT: String(dashboardPort),
     BOTMUX_WEB_PROXY_BASE_PORT: String(webProxyBasePort),
     NO_PROXY: '127.0.0.1,localhost',
+    ...(tarballMode ? { npm_config_offline: 'true' } : {}),
   };
   const core = (args, options = {}) => execute(process.execPath, [coreCli, ...args], { env, ...options });
   let origin = `http://127.0.0.1:${dashboardPort}`;
@@ -205,6 +208,9 @@ async function runFencedChild() {
 
   let daemonStarted = false;
   let serviceStarted = false;
+  let tarballEvidence;
+  let lifecycleMarker;
+  let tarballInstall;
   let stage = 'start isolated Core';
   try {
     console.log('[integration] start isolated Core with empty bot configuration');
@@ -224,9 +230,98 @@ async function runFencedChild() {
 
     stage = 'install and enable plugin';
     console.log('[integration] install and enable through Core CLI');
-    const installArgs = ['plugin', 'install', root];
-    if (process.env.BOTMUX_DINGTALK_INTEGRATION_LINK !== '0') installArgs.push('--link');
+    let installArgs;
+    if (tarballMode) {
+      stage = 'package and verify self-contained tarball';
+      const packageWork = path.join(testRoot, 'package-work');
+      const staging = path.join(packageWork, 'package');
+      await mkdir(staging, { recursive: true, mode: 0o700 });
+      await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
+      await cp(path.join(root, 'docs'), path.join(staging, 'docs'), { recursive: true });
+      for (const name of ['README.md', 'LICENSE', 'plugin.json']) {
+        await cp(path.join(root, name), path.join(staging, name));
+      }
+      const publishedManifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+      assert.equal(Object.keys(publishedManifest.dependencies ?? {}).length, 0,
+        'offline tarball must not resolve production dependencies');
+      lifecycleMarker = path.join(testRoot, 'unexpected-lifecycle-hook');
+      const lifecycleCode = `require("node:fs").writeFileSync(${JSON.stringify(lifecycleMarker)},"unexpected")`;
+      publishedManifest.scripts = {
+        ...(publishedManifest.scripts ?? {}),
+        preinstall: `node -e ${shellQuote(lifecycleCode)}`,
+      };
+      await writeFile(path.join(staging, 'package.json'), JSON.stringify(publishedManifest), { mode: 0o600 });
+      const packed = await execute('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', packageWork], {
+        cwd: staging, env,
+      });
+      const packResult = JSON.parse(packed.stdout)[0];
+      assert(packResult?.filename, 'npm pack must return the real tarball filename');
+      const rootPackDir = path.join(packageWork, 'root-pack');
+      await mkdir(rootPackDir, { recursive: true, mode: 0o700 });
+      const rootPacked = await execute('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', rootPackDir], {
+        cwd: root, env,
+      });
+      const rootResult = JSON.parse(rootPacked.stdout)[0];
+      const paths = value => (value?.files ?? []).map(file => file.path).sort();
+      assert.deepEqual(paths(packResult), paths(rootResult),
+        'adversarial staging and the real repository npm pack must contain identical files');
+      assert(rootResult?.size <= 1024 * 1024, 'repository tarball must stay within the 1 MiB budget');
+      const archive = path.join(packageWork, packResult.filename);
+      const archiveBytes = await readFile(archive);
+      assert(archiveBytes.length <= 1024 * 1024, 'self-contained tarball must stay within the 1 MiB budget');
+      const integrity = `sha512-${createHash('sha512').update(archiveBytes).digest('base64')}`;
+      const registryFile = path.join(configHome, 'plugins-registry.json');
+      const registry = JSON.parse(await readFile(registryFile, 'utf8').catch(() => '{"revision":0}'));
+      const revision = registry.revision ?? 0;
+      assert(Number.isSafeInteger(revision) && revision >= 0, 'registry revision must be valid');
+      const guard = {
+        id: 'dingtalk', packageName: publishedManifest.name, version: publishedManifest.version,
+        expectedState: null,
+        authorityDigest: createHash('sha256').update(dashboardToken).digest('hex'),
+        expectedRevision: createHash('sha256').update(`plugin-registry-revision:${revision}`).digest('hex'),
+        integrity,
+      };
+      const tampered = path.join(packageWork, 'tampered.tgz');
+      const tamperedBytes = Buffer.from(archiveBytes);
+      tamperedBytes[tamperedBytes.length - 1] ^= 1;
+      await writeFile(tampered, tamperedBytes, { mode: 0o600 });
+      const rejected = await core(['plugin', 'install-verified', `file:${tampered}`, '--guard-json', JSON.stringify(guard)], {
+        allowFailure: true,
+      });
+      assert.notEqual(rejected.code, 0, 'a one-byte tarball mutation must be rejected');
+      assert.match(`${rejected.stdout}\n${rejected.stderr}`, /plugin_confirmed_archive_mismatch/);
+      const afterReject = JSON.parse(await readFile(registryFile, 'utf8').catch(() => '{"plugins":{}}'));
+      assert.equal(afterReject.plugins?.dingtalk, undefined, 'SRI rejection must not register the plugin');
+      assert(!existsSync(path.join(configHome, 'plugins', 'dingtalk', 'dist')), 'SRI rejection must not install runtime files');
+      assert(!existsSync(lifecycleMarker), 'rejected install must not run lifecycle hooks');
+      installArgs = ['plugin', 'install-verified', `file:${archive}`, '--guard-json', JSON.stringify(guard)];
+      tarballInstall = { archive, integrity, lifecycleMarker };
+      tarballEvidence = {
+        installMode: 'verified-tarball', archiveBytes: archiveBytes.length,
+        offline: true, tamperRejected: true,
+      };
+    } else {
+      installArgs = ['plugin', 'install', root];
+      if (process.env.BOTMUX_DINGTALK_INTEGRATION_LINK !== '0') installArgs.push('--link');
+    }
     await core(installArgs);
+    if (tarballMode) {
+      const installedHome = path.join(configHome, 'plugins', 'dingtalk');
+      assert(!existsSync(path.join(installedHome, 'node_modules')), 'non-link install must not require node_modules');
+      assert(!existsSync(path.join(installedHome, 'dist', 'node_modules')), 'dist must be self-contained');
+      const entries = ['service/index.js', 'service/runner.js', 'cli/index.js', 'dashboard/index.js']
+        .map(file => path.join(installedHome, 'dist', file));
+      await execute(process.execPath, ['--input-type=module', '-e',
+        'const { pathToFileURL } = await import("node:url"); for (const file of process.argv.slice(1)) await import(pathToFileURL(file).href);',
+        ...entries], { env });
+      assert(!existsSync(lifecycleMarker), 'guarded install must suppress preinstall');
+      const installedLicenses = await readdir(path.join(installedHome, 'dist', 'licenses'));
+      const boundary = JSON.parse(await readFile(path.join(root, 'dist', '.build-boundary.json'), 'utf8'));
+      const expectedLicenses = boundary.bundledDependencies.length;
+      assert.equal(installedLicenses.length, expectedLicenses, 'all bundled third-party licenses must survive non-link installation');
+      assert(existsSync(path.join(installedHome, 'dist', 'LICENSE')), 'plugin license must survive non-link installation');
+      tarballEvidence = { ...tarballEvidence, lifecycleSuppressed: true, entrypointsImported: entries.length, licenseFiles: expectedLicenses + 1 };
+    }
     await core(['plugin', 'enable', 'dingtalk']);
 
     stage = 'execute plugin CLI';
@@ -351,6 +446,7 @@ async function runFencedChild() {
       sessionId: task.sessionId,
       ack: ack.code,
       replyObserved: true,
+      ...(tarballEvidence ?? {}),
       realDingTalkAccess: false,
     }, null, 2));
   } catch (error) {
@@ -382,12 +478,13 @@ async function runFencedChild() {
       await core(['stop'], { allowFailure: true, timeoutMs: 60_000 });
     }
   }
+  return tarballInstall;
 }
 
 if (isChild) {
-  await runFencedChild();
+  const tarballInstall = await runFencedChild();
   const { runDingtalkDualConnectionIntegration } = await import('../test/integration/dual-connection.mjs');
-  await runDingtalkDualConnectionIntegration({ coreCli, pluginRoot: root });
+  await runDingtalkDualConnectionIntegration({ coreCli, pluginRoot: root, ...(tarballInstall ? { pluginArchive: tarballInstall } : {}) });
 } else {
   const checkout = process.env.BOTMUX_CORE_CHECKOUT;
   if (!checkout || !path.isAbsolute(checkout)) {
@@ -401,7 +498,7 @@ if (isChild) {
   await execute(process.execPath, [path.join(root, 'scripts', 'build.mjs')]);
   await execute(process.execPath, [path.join(root, 'scripts', 'validate.mjs')]);
   console.log('[integration] enter one isolated Core fenced-run');
-  const result = await execute(process.env.BOTMUX_BUN ?? 'bun', [fence, '--', process.execPath, script, '--fenced-child'], {
+  const result = await execute(process.env.BOTMUX_BUN ?? 'bun', [fence, '--', process.execPath, script, '--fenced-child', ...(tarballMode ? ['--tarball'] : [])], {
     cwd: checkout,
     env: { ...process.env, BOTMUX_CORE_CHECKOUT: checkout, BOTMUX_CORE_CLI: resolvedCoreCli },
     timeoutMs: 8 * 60_000,

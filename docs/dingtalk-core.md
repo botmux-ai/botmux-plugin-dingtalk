@@ -77,4 +77,4 @@ npm run test:integration
 - 两条消息的 session/trigger、agent 进程和 fake webhook 回复互不串线。
 - `controller.json` 在 service 存活期间指向固定 endpoint、真实 PID/processStart、每次启动随机 generation 和私有 `tokenFile`；同 root 的 controller 生命周期锁拒绝第二个实例，旧 close 只能按相同 generation 删除自己的描述。连接 restart/stop 不改变它；整个 service stop 后描述删除，而宿主 token 文件按约定保留且权限/内容不变。
 
-默认通过 `--link` 安装，因为 runtime 依赖按契约 external。`BOTMUX_DINGTALK_INTEGRATION_LINK=0` 仅用于 non-link 对照：若 Core 的本地目录安装器没有准备生产依赖，CLI 会因缺少公开 SDK 而明确失败；不能把该对照记为成功，也不能为此把 SDK 或主仓源码 bundle 进插件。
+默认通过 `--link` 做开发联调。发布验收使用 `npm run test:integration:tarball`：构建把公开 SDK、ws、zod 及其许可证纳入 `dist/`，React 由宿主通过 `api.react` 提供；不保留生产 npm 依赖。ws 的可选原生加速模块由本地 shim 固定为纯 JS fallback，避免解析验证包之外的代码。测试以 `plugin install-verified file:<真实tgz> --guard-json <guard>` 在隔离 HOME 中离线安装，覆盖 SRI 篡改拒绝、preinstall 抑制、安装后入口加载及完整单连接收发；同一 tarball 随后在非 link 双连接场景中验证进程、消息和停止隔离。仓库根 `npm pack` 的文件清单还必须与受测包一致，压缩包超过 1 MiB 会失败。

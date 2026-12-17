@@ -1,9 +1,16 @@
+import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir } from 'node:fs/promises';
+import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
+const nodeBuiltins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
+const bundledPackages = ['@botmux-ai/native-gateway-sdk', 'ws', 'zod'];
+const uiTestPackages = ['react', 'react-dom'];
+const optionalWsPeers = new Set(['bufferutil', 'utf-8-validate']);
+const nodeCjsBanner = 'import { createRequire as __botmuxCreateRequire } from "node:module"; const require = __botmuxCreateRequire(import.meta.url);';
 const fail = message => errors.push(message);
 const readJson = async relative => {
   try { return JSON.parse(await readFile(path.join(root, relative), 'utf8')); }
@@ -29,15 +36,23 @@ if (packageJson && manifest) {
   if (packageJson.botmux?.dashboard?.summary !== 1 || manifest.dashboard?.summary !== 1) {
     fail('package.json and plugin.json must both declare dashboard.summary = 1.');
   }
-  const expectedExternals = ['@botmux-ai/native-gateway-sdk', 'react', 'react-dom', 'ws', 'zod'];
-  const dependencies = Object.keys(packageJson.dependencies ?? {}).sort();
-  if (JSON.stringify(dependencies) !== JSON.stringify([...expectedExternals].sort())) {
-    fail(`Runtime dependencies must be exactly: ${expectedExternals.join(', ')}`);
+  if (Object.keys(packageJson.dependencies ?? {}).length !== 0) {
+    fail('Self-contained tarballs must not declare production dependencies that trigger registry resolution.');
+  }
+  for (const name of [...bundledPackages, ...uiTestPackages]) {
+    if (typeof packageJson.devDependencies?.[name] !== 'string') fail(`${name} must be declared as a development dependency.`);
+  }
+  for (const name of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack']) {
+    if (packageJson.scripts?.[name]) fail(`Install/package lifecycle script is not allowed: ${name}`);
   }
   if (packageJson.scripts?.build !== 'node ./scripts/build.mjs'
     || packageJson.scripts?.validate !== 'node ./scripts/validate.mjs'
     || packageJson.scripts?.test?.includes('test:integration') !== true) {
     fail('The expected build, validate, and integration script wiring is missing.');
+  }
+  const release = packageJson.scripts?.['test:release'] ?? '';
+  if (!release.includes('test:browser') || !release.includes('test:integration:tarball')) {
+    fail('The release gate must include real browser and verified-tarball integration tests.');
   }
 }
 
@@ -48,12 +63,31 @@ const artifacts = [
   'dist/cli/commands.json',
   'dist/dashboard/index.js',
   'dist/dashboard/summary.json',
+  'dist/LICENSE',
 ];
 for (const relative of artifacts) {
   try {
     const stat = await lstat(path.join(root, relative));
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) fail(`${relative} must be a non-empty regular file.`);
   } catch { fail(`${relative} is missing; run npm run build first.`); }
+}
+if (await readFile(path.join(root, 'LICENSE'), 'utf8') !== await readFile(path.join(root, 'dist', 'LICENSE'), 'utf8').catch(() => undefined)) {
+  fail('dist/LICENSE must preserve the plugin license verbatim for non-link installs.');
+}
+for (const relative of ['dist/service/index.js', 'dist/service/runner.js', 'dist/cli/index.js']) {
+  const text = await readFile(path.join(root, relative), 'utf8').catch(() => '');
+  if (!text.startsWith(nodeCjsBanner)) fail(`${relative} must retain the Node CommonJS require banner.`);
+}
+const dashboardJavaScript = await readFile(path.join(root, 'dist', 'dashboard', 'index.js'), 'utf8').catch(() => '');
+if (dashboardJavaScript.includes('__botmuxCreateRequire') || dashboardJavaScript.includes(nodeCjsBanner)) {
+  fail('dist/dashboard/index.js must not contain the Node CommonJS require banner.');
+}
+for (const match of dashboardJavaScript.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)["']([^"']+)["']/g)) {
+  const specifier = match[1];
+  if (nodeBuiltins.has(specifier)) fail(`dist/dashboard/index.js imports Node builtin ${specifier}.`);
+  else if (!specifier.startsWith('.') && !specifier.startsWith('/')) {
+    fail(`dist/dashboard/index.js has a bare package import: ${specifier}`);
+  }
 }
 const commands = await readJson('dist/cli/commands.json');
 if (commands) {
@@ -87,16 +121,43 @@ if (boundary) {
       fail(`Build boundary contains a non-plugin input: ${input}`);
     }
   }
-  const runtime = new Set(['@botmux-ai/native-gateway-sdk', 'react', 'react-dom', 'ws', 'zod']);
+  const declaredOptional = new Set(boundary.optionalExternalImports ?? []);
+  for (const name of declaredOptional) {
+    if (!optionalWsPeers.has(name)) fail(`Unexpected optional external import: ${name}`);
+  }
   for (const [output, detail] of Object.entries(boundary.outputs ?? {})) {
     if (!output.startsWith('dist/')) fail(`Build boundary has an unexpected output: ${output}`);
     for (const item of detail.imports ?? []) {
-      if (!item.external) fail(`${output} contains an unpackaged import: ${item.path}`);
-      if (!item.path.startsWith('node:')) {
-        const name = item.path.startsWith('@') ? item.path.split('/').slice(0, 2).join('/') : item.path.split('/')[0];
-        if (!runtime.has(name)) fail(`${output} imports non-runtime dependency ${name}.`);
+      if (output.startsWith('dist/dashboard/') && output.endsWith('.js') && item.external) {
+        fail(`${output} must not contain browser external imports: ${item.path}`);
+        continue;
       }
-      if (!item.external) continue;
+      if (!item.external) {
+        fail(`${output} contains an unpackaged import: ${item.path}`);
+        continue;
+      }
+      if (nodeBuiltins.has(item.path)) continue;
+      if (optionalWsPeers.has(item.path) && declaredOptional.has(item.path)) continue;
+      fail(`${output} has a non-self-contained external import: ${item.path}`);
+    }
+  }
+  const notices = boundary.bundledDependencies;
+  if (!Array.isArray(notices)) fail('Build boundary must list bundled dependency license notices.');
+  else {
+    const names = notices.map(item => item?.name).sort();
+    if (JSON.stringify(names) !== JSON.stringify([...bundledPackages].sort())) {
+      fail(`Bundled dependency/license inventory must be exactly: ${bundledPackages.join(', ')}`);
+    }
+    for (const notice of notices) {
+      try {
+        const relative = notice?.licenseFile;
+        if (typeof relative !== 'string' || !relative.startsWith('dist/licenses/') || relative.includes('..')) throw new Error();
+        const file = path.join(root, relative);
+        const stat = await lstat(file);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) throw new Error();
+        const actual = createHash('sha256').update(await readFile(file)).digest('hex');
+        if (actual !== notice.sha256 || typeof notice.version !== 'string' || notice.license !== 'MIT') throw new Error();
+      } catch { fail(`Invalid or missing bundled license notice: ${notice?.name ?? 'unknown'}`); }
     }
   }
 }
@@ -104,18 +165,21 @@ if (boundary) {
 const skippedDirectories = new Set(['.git', 'node_modules', 'coverage', 'test-output', 'tmp']);
 const textExtensions = new Set(['', '.cjs', '.css', '.html', '.js', '.json', '.jsx', '.md', '.mjs', '.ts', '.tsx', '.txt', '.yaml', '.yml']);
 const files = [];
+let distBytes = 0;
 async function walk(directory, relative = '') {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) { fail(`Repository text scan does not follow symbolic links: ${path.join(relative, entry.name)}`); continue; }
     const nextRelative = path.join(relative, entry.name);
     if (entry.isDirectory()) {
       if (!skippedDirectories.has(entry.name)) await walk(path.join(directory, entry.name), nextRelative);
-    } else if (entry.isFile() && textExtensions.has(path.extname(entry.name))) {
-      files.push(nextRelative);
+    } else if (entry.isFile()) {
+      if (nextRelative.startsWith(`dist${path.sep}`)) distBytes += (await lstat(path.join(directory, entry.name))).size;
+      if (textExtensions.has(path.extname(entry.name))) files.push(nextRelative);
     }
   }
 }
 await walk(root);
+if (distBytes > 4 * 1024 * 1024) fail(`dist exceeds the 4 MiB self-contained package budget: ${distBytes} bytes`);
 
 const reservedHost = hostname => hostname === 'example.com' || hostname.endsWith('.example.com')
   || hostname.endsWith('.example') || hostname.endsWith('.invalid') || hostname.endsWith('.test');
@@ -178,5 +242,5 @@ if (errors.length) {
   for (const error of errors) console.error(`- ${error}`);
   process.exitCode = 1;
 } else {
-  console.log(`Validated plugin manifest, ${artifacts.length} build artifacts, dependency boundaries, and ${files.length} repository text files.`);
+  console.log(`Validated plugin manifest, ${artifacts.length} build artifacts, self-contained dependencies/licenses, ${distBytes} dist bytes, and ${files.length} repository text files.`);
 }
