@@ -179,7 +179,6 @@ for (const name of bundled) {
 // portable input/output relationship and package identities, not local paths.
 const portableMeta = {
   inputs: {}, outputs: {}, bundledDependencies,
-  optionalExternalImports: [],
 };
 for (const result of results) {
   for (const [input, value] of Object.entries(result.metafile.inputs)) {
