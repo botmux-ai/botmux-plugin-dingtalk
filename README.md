@@ -125,6 +125,13 @@ npm run test:unit
 npm run test:browser
 ```
 
+完整单测包含 39 个测试文件、460 个用例。要运行真实 Core 仿真用例并得到 **460/460**，先在 Core checkout 中完成构建，再导出 `BOTMUX_CORE_CHECKOUT`；未设置时 `test/dingtalk-sim.integration.test.ts` 会按设计跳过（459 passed、1 skipped）：
+
+```bash
+export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
+npm run test:unit
+```
+
 构建生成：
 
 ```text

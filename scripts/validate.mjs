@@ -9,7 +9,6 @@ const errors = [];
 const nodeBuiltins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
 const bundledPackages = ['@botmux-ai/native-gateway-sdk', 'ws', 'zod'];
 const uiTestPackages = ['react', 'react-dom'];
-const optionalWsPeers = new Set(['bufferutil', 'utf-8-validate']);
 const nodeCjsBanner = 'import { createRequire as __botmuxCreateRequire } from "node:module"; const require = __botmuxCreateRequire(import.meta.url);';
 const fail = message => errors.push(message);
 const readJson = async relative => {
@@ -121,10 +120,6 @@ if (boundary) {
       fail(`Build boundary contains a non-plugin input: ${input}`);
     }
   }
-  const declaredOptional = new Set(boundary.optionalExternalImports ?? []);
-  for (const name of declaredOptional) {
-    if (!optionalWsPeers.has(name)) fail(`Unexpected optional external import: ${name}`);
-  }
   for (const [output, detail] of Object.entries(boundary.outputs ?? {})) {
     if (!output.startsWith('dist/')) fail(`Build boundary has an unexpected output: ${output}`);
     for (const item of detail.imports ?? []) {
@@ -137,7 +132,6 @@ if (boundary) {
         continue;
       }
       if (nodeBuiltins.has(item.path)) continue;
-      if (optionalWsPeers.has(item.path) && declaredOptional.has(item.path)) continue;
       fail(`${output} has a non-self-contained external import: ${item.path}`);
     }
   }
@@ -163,7 +157,7 @@ if (boundary) {
 }
 
 const skippedDirectories = new Set(['.git', 'node_modules', 'coverage', 'test-output', 'tmp']);
-const textExtensions = new Set(['', '.cjs', '.css', '.html', '.js', '.json', '.jsx', '.md', '.mjs', '.ts', '.tsx', '.txt', '.yaml', '.yml']);
+const textExtensions = new Set(['', '.cjs', '.css', '.html', '.js', '.json', '.jsx', '.map', '.md', '.mjs', '.ts', '.tsx', '.txt', '.yaml', '.yml']);
 const files = [];
 let distBytes = 0;
 async function walk(directory, relative = '') {

@@ -1,3 +1,7 @@
+// Include this real-Core simulation in the complete 460/460 unit-test run:
+//   export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
+//   npm run test:unit
+// Without it, this test is intentionally skipped (459 passed, 1 skipped).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
