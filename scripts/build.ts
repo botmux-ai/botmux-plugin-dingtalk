@@ -331,7 +331,7 @@ async function main(): Promise<void> {
     // Fresh stamp inside the private staging tree, then swap the whole tree in
     // (stamp dir ordered last). No write through the existing dist tree.
     writeStagingStamp(stagingDir);
-    swapDistAtomically(stagingDir, distDir, rootDir);
+    swapDistAtomically(stagingDir, distDir);
     rmSync(stagingDir, { recursive: true, force: true });
 
     console.log(
