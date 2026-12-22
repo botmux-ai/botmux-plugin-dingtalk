@@ -2,24 +2,23 @@
 import { createHash } from 'node:crypto';
 import {
   cpSync,
-  existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeBuiltinSet } from './node-builtins.js';
+import { swapDistAtomically, writeStagingStamp } from './dist-swap.js';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = join(rootDir, 'dist');
-const stampDirName = 'botmux-build';
 const require = createRequire(import.meta.url);
 
 // The Core installer copies only dist/. Runtime packages are therefore bundled,
@@ -46,25 +45,6 @@ function assertNoSymlinks(dir: string): void {
       throw new Error(`Refusing symlink in build output: ${full}`);
     }
     if (st.isDirectory()) assertNoSymlinks(full);
-  }
-}
-
-/**
- * P1 guard from the Phase 1/2 review: the atomic swap must never rename/delete
- * through a symlink that points outside the repo (e.g. a linked
- * dist/botmux-build). Reject a symlinked dist root or any symlinked top-level
- * entry before touching the tree.
- */
-function assertDistSwapSafe(): void {
-  if (!existsSync(distDir)) return;
-  if (lstatSync(distDir).isSymbolicLink()) {
-    throw new Error(`Refusing to swap through a symbolic-link dist directory: ${distDir}`);
-  }
-  for (const name of readdirSync(distDir)) {
-    const full = join(distDir, name);
-    if (lstatSync(full).isSymbolicLink()) {
-      throw new Error(`Refusing to swap through symbolic-link dist entry: ${full}`);
-    }
   }
 }
 
@@ -151,7 +131,14 @@ async function bundleEntry(
   const jsArtifact = result.outputs.find(o => o.kind === 'entry-point');
   const mapArtifact = result.outputs.find(o => o.kind === 'sourcemap');
   if (!jsArtifact) throw new Error(`Bun.build produced no JS output for ${entryAbs}`);
-  await Bun.write(outFileAbs, jsArtifact);
+  // Bun emits the external .map but (in 1.5) does not always append the
+  // sourceMappingURL directive to the JS; restore the esbuild-baseline reference
+  // so devtools/source maps resolve the sibling .map.
+  let jsText = await jsArtifact.text();
+  if (!jsText.includes('sourceMappingURL=')) {
+    jsText = `${jsText.replace(/\s*$/, '')}\n//# sourceMappingURL=${basename(outFileAbs)}.map\n`;
+  }
+  await Bun.write(outFileAbs, jsText);
   if (mapArtifact) {
     const mapText = await new Response(mapArtifact).text();
     try {
@@ -264,46 +251,9 @@ function emitDeclarations(stagingDir: string): void {
   }
 }
 
-function swapDistAtomically(stagingDir: string): void {
-  assertDistSwapSafe();
-  mkdirSync(distDir, { recursive: true });
-  const backupDir = join(rootDir, `.dist-previous-${process.pid}-${Date.now()}`);
-  mkdirSync(backupDir, { recursive: true });
-
-  const movedOut: string[] = [];
-  const movedIn: string[] = [];
-  try {
-    for (const name of readdirSync(distDir)) {
-      if (name === stampDirName) continue;
-      renameSync(join(distDir, name), join(backupDir, name));
-      movedOut.push(name);
-    }
-    for (const name of readdirSync(stagingDir)) {
-      if (name === stampDirName) continue;
-      renameSync(join(stagingDir, name), join(distDir, name));
-      movedIn.push(name);
-    }
-    // Stamp LAST so the Botmux --link supervisor reloads once cleanly.
-    const stampDir = join(distDir, stampDirName);
-    mkdirSync(stampDir, { recursive: true });
-    writeFileSync(join(stampDir, 'stamp'), `${Date.now()}\n`, 'utf8');
-
-    rmSync(stagingDir, { recursive: true, force: true });
-    rmSync(backupDir, { recursive: true, force: true });
-  } catch (err) {
-    for (const name of movedIn) rmSync(join(distDir, name), { recursive: true, force: true });
-    for (const name of movedOut) {
-      if (existsSync(join(backupDir, name))) renameSync(join(backupDir, name), join(distDir, name));
-    }
-    rmSync(stagingDir, { recursive: true, force: true });
-    rmSync(backupDir, { recursive: true, force: true });
-    throw err;
-  }
-}
-
 async function main(): Promise<void> {
-  const stagingDir = join(rootDir, `.dist-next-${process.pid}-${Date.now()}`);
-  mkdirSync(stagingDir, { recursive: true });
+  // Private 0700 staging tree on the same filesystem as dist (atomic renames).
+  const stagingDir = mkdtempSync(join(rootDir, '.dist-next-'));
 
   const nodeEntries: Array<[string, string]> = [
     ['src/service/index.ts', 'service/index.js'],
@@ -378,7 +328,11 @@ async function main(): Promise<void> {
     }
 
     assertNoSymlinks(stagingDir);
-    swapDistAtomically(stagingDir);
+    // Fresh stamp inside the private staging tree, then swap the whole tree in
+    // (stamp dir ordered last). No write through the existing dist tree.
+    writeStagingStamp(stagingDir);
+    swapDistAtomically(stagingDir, distDir, rootDir);
+    rmSync(stagingDir, { recursive: true, force: true });
 
     console.log(
       `Built ${nodeEntries.length} self-contained Node entries and ${browserEntries.length} browser entry, 2 descriptors, ${bundledDependencies.length} license notices, and declarations in dist/ (atomic stamp updated).`,

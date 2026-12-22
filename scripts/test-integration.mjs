@@ -485,7 +485,9 @@ async function runFencedChild() {
 if (isChild) {
   const tarballInstall = await runFencedChild();
   const { runDingtalkDualConnectionIntegration } = await import('../test/integration/dual-connection.mjs');
-  await runDingtalkDualConnectionIntegration({ coreCli, pluginRoot: root, ...(tarballInstall ? { pluginArchive: tarballInstall } : {}) });
+  // Explicitly select the Node runtime for the Core CLI / fixture subprocesses.
+  const childNodeBin = process.env.BOTMUX_NODE_BIN ?? 'node';
+  await runDingtalkDualConnectionIntegration({ coreCli, pluginRoot: root, nodeBin: childNodeBin, ...(tarballInstall ? { pluginArchive: tarballInstall } : {}) });
 } else {
   const checkout = process.env.BOTMUX_CORE_CHECKOUT;
   if (!checkout || !path.isAbsolute(checkout)) {

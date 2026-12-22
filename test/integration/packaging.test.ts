@@ -236,11 +236,28 @@ describe('DingTalk tarball packaging, self-containment, and Node + Bun runtime c
           expect(desc.endpoint.startsWith('http://127.0.0.1:')).toBe(true);
           expect(desc.pid).toBe(runner.pid);
           expect(desc.tokenFile).toContain('card-actions.token');
-          // Controller health endpoint answers once the descriptor is published.
+          // The controller is a privileged control plane: the bearer-token gate
+          // runs before dispatch for EVERY route, including /health. An anonymous
+          // probe must therefore be 401 (never accept it via "<500"); the smoke
+          // injects the controller token via BOTMUX_PLUGIN_CARD_ACTION_TOKEN (the
+          // host normally materializes desc.tokenFile), so authenticate with that
+          // same secret and expect a real 200 health response.
           const healthUrl = `${desc.endpoint}/health`;
-          const healthRes = await fetch(healthUrl, { signal: AbortSignal.timeout(5_000) }).catch(() => undefined);
-          expect(healthRes).toBeTruthy();
-          expect(healthRes!.status).toBeLessThan(500);
+          const anonHealth = await fetch(healthUrl, { signal: AbortSignal.timeout(5_000) }).catch(() => undefined);
+          expect(anonHealth, 'anonymous health probe must respond').toBeTruthy();
+          expect(anonHealth!.status).toBe(401);
+          const controllerToken = 'a'.repeat(43);
+          const healthRes = await fetch(healthUrl, {
+            signal: AbortSignal.timeout(5_000),
+            headers: {
+              Authorization: `Bearer ${controllerToken}`,
+              'X-Botmux-Plugin-Id': 'dingtalk',
+            },
+          }).catch(() => undefined);
+          expect(healthRes, 'authenticated health probe must respond').toBeTruthy();
+          expect(healthRes!.status).toBe(200);
+          const healthBody = (await healthRes!.json()) as Record<string, unknown>;
+          expect(healthBody).toBeTruthy();
           expect(JSON.stringify(desc)).not.toContain('a'.repeat(43));
 
           const closed = new Promise<number | null>(resolveP => runner.on('close', code => resolveP(code)));

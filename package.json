@@ -58,7 +58,7 @@
     "test:browser": "bun run test/dashboard-dingtalk-layout.e2e.ts",
     "test:integration": "bun run scripts/test-integration.mjs",
     "test:integration:tarball": "bun run scripts/test-integration.mjs --tarball",
-    "test:release": "bun run typecheck && bun run build && bun run validate && bun run test:unit && bun run test:browser && bun run test:integration:tarball",
+    "test:release": "export BOTMUX_REQUIRE_CORE_INTEGRATION=1 BOTMUX_REQUIRE_BROWSER=1; bun run typecheck && bun run build && bun run validate && bun run test:unit && bun run test:browser && bun run test:integration:tarball",
     "test": "bun run typecheck && bun run build && bun run validate && bun run test:unit && bun run test:integration",
     "prepublishOnly": "bun run test"
   },

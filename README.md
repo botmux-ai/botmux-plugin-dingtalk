@@ -130,7 +130,7 @@ bun run test:browser   # 需本机 Chromium；缺失时跳过（BOTMUX_REQUIRE_B
 
 锁文件 `bun.lock` 仅引用公网 `https://registry.npmjs.org/`，可用全新空缓存 `bun install --frozen-lockfile --no-cache` 复现。
 
-完整单测包含 39 个测试文件、460 个用例（bun:test）。要运行真实 Core 仿真用例并得到 **460/460**，先在 Core checkout 中完成构建，再导出 `BOTMUX_CORE_CHECKOUT`；未设置时 `test/dingtalk-sim.integration.test.ts` 会按设计跳过（459 passed、1 skipped）：
+完整 bun:test 套件包含 41 个测试文件、470 个用例；未设置 `BOTMUX_CORE_CHECKOUT` 时为 **469 passed、1 skipped**（唯一跳过项是真实 Core 仿真 `test/dingtalk-sim.integration.test.ts`）。要运行该真实 Core 仿真，先在 Core checkout 中完成构建，再导出 `BOTMUX_CORE_CHECKOUT`：
 
 ```bash
 export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
