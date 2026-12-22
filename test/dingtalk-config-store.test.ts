@@ -3,7 +3,7 @@ import {
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { readDingtalkSecret } from '../src/im/dingtalk/config/config.js';
 import {
   commitDingtalkConfiguration, createDingtalkConfigurationStore,

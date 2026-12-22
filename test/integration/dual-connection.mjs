@@ -77,9 +77,13 @@ async function actualCoreProxyBase(pid) {
   return value;
 }
 
-export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot, pluginArchive }) {
+export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot, pluginArchive, nodeBin }) {
   assert.equal(process.env.BOTMUX_FENCED_RUN, '1');
   assert(path.isAbsolute(coreCli) && path.isAbsolute(pluginRoot));
+  // The Core CLI and the fixture subprocesses must run under the explicitly
+  // selected Node executable (BOTMUX_NODE_BIN), not the Bun runtime that may be
+  // executing this harness. Callers pass the resolved binary explicitly.
+  const selectedNodeBin = nodeBin || process.env.BOTMUX_NODE_BIN || process.execPath;
   if (pluginArchive) {
     assert(path.isAbsolute(pluginArchive.archive) && /^sha512-[A-Za-z0-9+/]+={0,2}$/.test(pluginArchive.integrity));
     assert(path.isAbsolute(pluginArchive.lifecycleMarker));
@@ -172,7 +176,7 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
   const factory = path.join(pluginRoot, 'test', 'integration', 'fixtures', 'fake-gateway-factory.mjs');
   const shellQuote = value => `'${String(value).replace(/'/g, `'\''`)}'`;
   const codex = path.join(bin, 'codex');
-  await writeFile(codex, `#!/bin/sh\nexport FAKE_AGENT_LOG=${shellQuote(agentLog)}\nexport FAKE_AGENT_REPLY=${shellQuote('fake-agent-answer:')}\nexec ${shellQuote(process.execPath)} ${shellQuote(fakeAgent)} "$@"\n`, { mode: 0o700 });
+  await writeFile(codex, `#!/bin/sh\nexport FAKE_AGENT_LOG=${shellQuote(agentLog)}\nexport FAKE_AGENT_REPLY=${shellQuote('fake-agent-answer:')}\nexec ${shellQuote(selectedNodeBin)} ${shellQuote(fakeAgent)} "$@"\n`, { mode: 0o700 });
   await chmod(codex, 0o700);
 
   const dashboardTokenFile = path.join(configHome, '.dashboard-token');
@@ -201,7 +205,7 @@ export async function runDingtalkDualConnectionIntegration({ coreCli, pluginRoot
     NO_PROXY: '127.0.0.1,localhost',
     ...(pluginArchive ? { npm_config_offline: 'true' } : {}),
   };
-  const core = (args, options = {}) => execute(process.execPath, [coreCli, ...args], { env, cwd: home, ...options });
+  const core = (args, options = {}) => execute(selectedNodeBin, [coreCli, ...args], { env, cwd: home, ...options });
   let origin = `http://127.0.0.1:${dashboardPort}`;
   let dashboardToken = '';
   async function dashboardSummary() {

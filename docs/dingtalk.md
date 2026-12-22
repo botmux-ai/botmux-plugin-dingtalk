@@ -73,4 +73,4 @@ botmux dingtalk-plugin logs --config /absolute/registered/config.json --core --l
 
 ## 离线验收边界
 
-`npm run test:integration` 使用真实 Core CLI 和独立 Core 子进程，但 DingTalk 与模型 CLI 均为 fake。该测试验证装载、鉴权、生命周期和 trigger/result 链路，不验证真实应用权限、平台重投、网络质量或租户配置。上线前仍需在目标环境进行人工验收。
+`bun run test:integration` 使用真实 Core CLI 和独立 Core 子进程，但 DingTalk 与模型 CLI 均为 fake。该测试验证装载、鉴权、生命周期和 trigger/result 链路，不验证真实应用权限、平台重投、网络质量或租户配置。上线前仍需在目标环境进行人工验收。

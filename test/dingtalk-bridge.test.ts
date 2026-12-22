@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { DingtalkBridge, type DingtalkBridgeOptions } from '../src/im/dingtalk/gateway/bridge.js';
 import { DingtalkStateStore } from '../src/im/dingtalk/gateway/state-store.js';
 import { DingtalkCoreRejectedError } from '../src/im/dingtalk/gateway/core-client.js';

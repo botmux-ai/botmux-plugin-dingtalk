@@ -2,7 +2,7 @@ import {
   chmodSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import ts from 'typescript';
 import {
   readDingtalkLogStreams, resolveDingtalkLogFiles, type DingtalkLogTarget,

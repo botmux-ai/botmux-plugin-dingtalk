@@ -45,7 +45,10 @@ export function productionDingtalkLifecycleDeps(
         signal: init.signal ? AbortSignal.any([init.signal, requestSignal]) : requestSignal,
       });
       return createDingtalkControllerClientFromDisk({
-        root, ...(env ? { env } : {}), fetch: fetchWithSignal,
+        // A typed fetch wrapper is structurally compatible at runtime; newer
+        // @types/node augments global fetch with static members (preconnect)
+        // that a plain wrapper does not declare.
+        root, ...(env ? { env } : {}), fetch: fetchWithSignal as typeof fetch,
       }).action(id, action);
     },
   };

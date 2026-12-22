@@ -3,7 +3,7 @@ import {
   chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { dingtalkConfigId, dingtalkConfigPath, dingtalkRoot, ensureDingtalkPrivateDirectory, readDingtalkPrivateText } from '../src/im/dingtalk/config/discovery.js';
 import {
   dingtalkDesiredStatePath, readDingtalkDesiredStates, setDingtalkDesiredState,

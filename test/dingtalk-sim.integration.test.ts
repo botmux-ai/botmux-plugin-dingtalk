@@ -1,7 +1,8 @@
-// Include this real-Core simulation in the complete 460/460 unit-test run:
+// Include this real-Core simulation in the complete bun:test run (41 files /
+// 472 cases):
 //   export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
-//   npm run test:unit
-// Without it, this test is intentionally skipped (459 passed, 1 skipped).
+//   bun run test:unit
+// Without it, this test is intentionally skipped (471 passed, 1 skipped).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
-import { expect, it } from 'vitest';
+import { expect, it } from 'bun:test';
 import { DingTalkSim, paths, wait } from './helpers/dingtalk-sim.mjs';
 import { releaseDingtalkCorePorts, reserveDingtalkCorePort } from './helpers/dingtalk-core-port.js';
 import { resolveNodeExecutable } from './helpers/ts-runner.js';

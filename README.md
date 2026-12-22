@@ -16,9 +16,9 @@
 从源码做本地安装：
 
 ```bash
-npm install
-npm run build
-npm run validate
+bun install --frozen-lockfile
+bun run build
+bun run validate
 botmux plugin install /absolute/path/to/botmux-plugin-dingtalk --link
 botmux plugin enable dingtalk
 botmux plugin service start dingtalk
@@ -117,19 +117,24 @@ Dashboard 的“已接纳”不等于 Stream 已连接；PID 存在也不等于�
 
 ## 构建与测试
 
+构建与测试使用 [Bun 1.5](https://bun.sh/)（`packageManager` 钉 `bun@1.5.0`）；打包测试仍会用 Node 22+ 验证产物的双运行时兼容与 runner 进程启动。
+
 ```bash
-npm run typecheck
-npm run build
-npm run validate
-npm run test:unit
-npm run test:browser
+bun run typecheck
+bun run build
+bun run validate
+bun run test:unit
+bun run test:browser   # 需本机 Chromium；缺失时跳过（BOTMUX_REQUIRE_BROWSER=1 可强制）
+# 或完整链：bun run test
 ```
 
-完整单测包含 39 个测试文件、460 个用例。要运行真实 Core 仿真用例并得到 **460/460**，先在 Core checkout 中完成构建，再导出 `BOTMUX_CORE_CHECKOUT`；未设置时 `test/dingtalk-sim.integration.test.ts` 会按设计跳过（459 passed、1 skipped）：
+锁文件 `bun.lock` 仅引用公网 `https://registry.npmjs.org/`，可用全新空缓存 `bun install --frozen-lockfile --no-cache` 复现。
+
+完整 bun:test 套件包含 41 个测试文件、472 个用例；未设置 `BOTMUX_CORE_CHECKOUT` 时为 **471 passed、1 skipped**（唯一跳过项是真实 Core 仿真 `test/dingtalk-sim.integration.test.ts`）。要运行该真实 Core 仿真，先在 Core checkout 中完成构建，再导出 `BOTMUX_CORE_CHECKOUT`：
 
 ```bash
 export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
-npm run test:unit
+bun run test:unit
 ```
 
 构建生成：
@@ -155,7 +160,7 @@ dist/types/
 ```bash
 BOTMUX_CORE_CHECKOUT=/absolute/path/to/core \
 BOTMUX_CORE_CLI=/absolute/path/to/core/dist/cli.js \
-npm run test:integration
+bun run test:integration
 ```
 
 若 `BOTMUX_CORE_CLI` 省略，默认使用 `$BOTMUX_CORE_CHECKOUT/dist/cli.js`。脚本先构建并校验插件，再进入一次 fenced-run，在同一个临时 HOME 中执行真实的插件安装、启用、service 启停、连接 start/restart/stop、Dashboard 摘要请求和 CLI 调用。DingTalk Stream/HTTP 与 agent CLI 是本地 fake；专用 Core、sourceIdentity 的签名证明、trigger/result 和状态持久化使用真实实现。
@@ -165,11 +170,11 @@ npm run test:integration
 ```bash
 BOTMUX_CORE_CHECKOUT=/absolute/path/to/core \
 BOTMUX_CORE_CLI=/absolute/path/to/core/dist/cli.js \
-npm run test:integration:tarball
+bun run test:integration:tarball
 ```
 
 该模式用 `npm pack --ignore-scripts` 生成真实 tarball，在隔离 HOME 中计算最终字节的 SHA-512，经 `plugin install-verified file:<tgz> --guard-json <guard>` 离线安装。它验证单字节篡改拒绝、故意注入的 preinstall 不产生副作用、安装目录无 `node_modules`、四个入口从安装后的 `dist/` 加载，并继续执行同一套真实收发与生命周期流程。
 
 集成后半段使用独立临时 HOME 启动两条连接，核对 gateway/dedicated Core 进程分离、100 端口 proxy range 不重叠、消息隔离、A 停止后 B 续聊，以及 controller 描述文件/tokenFile 生命周期。实际 Core range 探针目前依赖 Linux `/proc`，其它平台会明确失败而不是静默跳过。测试不需要真实 DingTalk 凭据，不访问真实 DingTalk，也不接触宿主 daemon。
 
-`npm run test:browser` 使用真实 Chromium 加载安装产物中的 Dashboard URL，由测试宿主提供 `api.react` 和 renderer，实际渲染配置并读取日志；没有 Chromium 时会明确失败。`npm run test:release` 串起类型检查、构建、校验、单测、真实浏览器和 tarball 集成，作为发布前完整门禁。
+`bun run test:browser` 使用真实 Chromium 加载安装产物中的 Dashboard URL，由测试宿主提供 `api.react` 和 renderer，实际渲染配置并读取日志；没有 Chromium 时默认跳过（设置 `BOTMUX_REQUIRE_BROWSER=1` 则明确失败）。`bun run test:release` 串起类型检查、构建、校验、单测、真实浏览器和 tarball 集成，作为发布前完整门禁。

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { withDingtalkInstanceLock } from '../src/im/dingtalk/config/instance-lock.js';
 import { withFileLock } from '../src/shared/file-lock.js';
 import { deferred, dingtalkTemp } from './helpers/dingtalk.js';

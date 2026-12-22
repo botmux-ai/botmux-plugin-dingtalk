@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { createDingtalkGateway } from '../src/im/dingtalk/gateway/runtime.js';
 import { ROBOT_TOPIC } from '../src/im/dingtalk/protocol/types.js';
 import { dingtalkTemp, testDingtalkConfig, dingtalkMessage, FakeDingtalkSocket, flushDingtalk, deferred } from './helpers/dingtalk.js';

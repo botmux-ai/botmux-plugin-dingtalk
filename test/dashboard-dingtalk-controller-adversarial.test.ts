@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'bun:test';
 import { DingtalkProcessRegistry, type DingtalkProcessRegistryOptions } from '../src/service/process-registry.js';
 import { DingtalkDashboardManager } from '../src/dashboard/dingtalk/manager.js';
 import { dingtalkOperationLeasePath, readDingtalkOperationLease } from '../src/im/dingtalk/config/operation-lease.js';

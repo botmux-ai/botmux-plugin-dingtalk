@@ -2,7 +2,7 @@ import React from 'react';
 import { configureDingtalkReact } from '../src/dashboard/react-runtime.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import TestRenderer, { act } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import type {
   DingtalkConfigViewDto, DingtalkConnectionDto, DingtalkLogsDto,
 } from '../src/im/dingtalk/contract/dashboard-dto.js';

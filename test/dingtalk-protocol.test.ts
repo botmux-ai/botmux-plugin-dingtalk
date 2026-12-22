@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { parseDingtalkConfig, readDingtalkSecret } from '../src/im/dingtalk/config/config.js';
 import { normalizeDingtalkMessage, safeSessionWebhook, dingtalkCommandText } from '../src/im/dingtalk/protocol/messages.js';
 import { dingtalkTextParts, sanitizeDingtalkText } from '../src/im/dingtalk/protocol/outbound.js';
