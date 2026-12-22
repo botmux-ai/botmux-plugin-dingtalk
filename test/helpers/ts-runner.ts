@@ -34,7 +34,21 @@ import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, realpathSync
 import { delimiter, join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const TSX_LOADER = createRequire(import.meta.url).resolve('tsx');
+// Resolve the tsx loader lazily: under Bun the native TS runner is used and tsx
+// is not a dependency, so an eager top-level resolve would crash every importer.
+let tsxLoaderPath: string | undefined;
+function tsxLoader(): string {
+  if (tsxLoaderPath !== undefined) return tsxLoaderPath;
+  try {
+    tsxLoaderPath = createRequire(import.meta.url).resolve('tsx');
+  } catch {
+    tsxLoaderPath = '';
+  }
+  if (!tsxLoaderPath) {
+    throw new Error('tsx is required to spawn TypeScript under Node; run tests under Bun or install tsx');
+  }
+  return tsxLoaderPath;
+}
 
 /** PATH can contain a DIRECTORY named `node` (mise/n layout). Directories are
  *  X_OK on Unix ("searchable"), so accessSync alone would return them and
@@ -63,7 +77,7 @@ export function isBunRuntime(): boolean {
 export function tsRunnerPrefix(): { command: string; prefixArgs: string[] } {
   return isBunRuntime()
     ? { command: process.execPath, prefixArgs: [] }
-    : { command: process.execPath, prefixArgs: ['--import', TSX_LOADER] };
+    : { command: process.execPath, prefixArgs: ['--import', tsxLoader()] };
 }
 
 /**
@@ -208,7 +222,7 @@ export function nodeTsRunnerPrefix(pathValue: string = process.env.PATH ?? ''): 
   if (!nodeBin) {
     throw new Error('node not found on PATH; this test needs a real Node executable');
   }
-  return { command: nodeBin, prefixArgs: ['--import', TSX_LOADER] };
+  return { command: nodeBin, prefixArgs: ['--import', tsxLoader()] };
 }
 
 /** Spawn a TS/JS script under Node+tsx regardless of the parent runtime. */

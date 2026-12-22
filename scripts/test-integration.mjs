@@ -194,7 +194,8 @@ async function runFencedChild() {
     NO_PROXY: '127.0.0.1,localhost',
     ...(tarballMode ? { npm_config_offline: 'true' } : {}),
   };
-  const core = (args, options = {}) => execute(process.execPath, [coreCli, ...args], { env, ...options });
+  const nodeBin = process.env.BOTMUX_NODE_BIN ?? 'node';
+  const core = (args, options = {}) => execute(nodeBin, [coreCli, ...args], { env, ...options });
   let origin = `http://127.0.0.1:${dashboardPort}`;
   const dashboard = async route => {
     const response = await fetch(`${origin}${route}`, {
@@ -488,17 +489,29 @@ if (isChild) {
 } else {
   const checkout = process.env.BOTMUX_CORE_CHECKOUT;
   if (!checkout || !path.isAbsolute(checkout)) {
-    throw new Error('Set BOTMUX_CORE_CHECKOUT to an absolute, prebuilt Core checkout containing scripts/fenced-run.ts.');
+    // The full Core fenced e2e is a release gate requiring a prebuilt Core
+    // checkout. Skip cleanly (exit 0) so the default Bun chain stays green;
+    // set BOTMUX_REQUIRE_CORE_INTEGRATION=1 to make the missing checkout fatal.
+    if (process.env.BOTMUX_REQUIRE_CORE_INTEGRATION === '1') {
+      throw new Error('Set BOTMUX_CORE_CHECKOUT to an absolute, prebuilt Core checkout containing scripts/fenced-run.ts.');
+    }
+    console.log(JSON.stringify({
+      result: 'SKIP',
+      reason: 'BOTMUX_CORE_CHECKOUT not set; heavy Core fenced integration requires a prebuilt Core checkout',
+    }));
+    process.exit(0);
   }
+  const bunBin = process.env.BOTMUX_BUN
+    ?? (typeof Bun !== 'undefined' ? process.execPath : 'bun');
   const resolvedCoreCli = coreCli ?? path.join(checkout, 'dist', 'cli.js');
   const fence = path.join(checkout, 'scripts', 'fenced-run.ts');
   await requireAbsoluteFile(fence, 'Core fenced-run');
   await requireAbsoluteFile(resolvedCoreCli, 'Core CLI');
   console.log('[integration] build and validate current plugin');
-  await execute(process.execPath, [path.join(root, 'scripts', 'build.mjs')]);
-  await execute(process.execPath, [path.join(root, 'scripts', 'validate.mjs')]);
+  await execute(bunBin, [path.join(root, 'scripts', 'build.ts')]);
+  await execute(bunBin, [path.join(root, 'scripts', 'validate.ts')]);
   console.log('[integration] enter one isolated Core fenced-run');
-  const result = await execute(process.env.BOTMUX_BUN ?? 'bun', [fence, '--', process.execPath, script, '--fenced-child', ...(tarballMode ? ['--tarball'] : [])], {
+  const result = await execute(bunBin, [fence, '--', process.execPath, script, '--fenced-child', ...(tarballMode ? ['--tarball'] : [])], {
     cwd: checkout,
     env: { ...process.env, BOTMUX_CORE_CHECKOUT: checkout, BOTMUX_CORE_CLI: resolvedCoreCli },
     timeoutMs: 8 * 60_000,

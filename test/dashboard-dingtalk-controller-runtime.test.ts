@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { DingtalkProcessRegistry } from '../src/service/process-registry.js';
 import { DingtalkDashboardManager } from '../src/dashboard/dingtalk/manager.js';
 import { buildDingtalkDashboardSummary } from '../src/service/controller.js';

@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import plugin from '../src/cli/index.js';
 import { runDingtalkSetup } from '../src/cli/dingtalk/setup.js';
 import { hasParsableDingtalkConfig } from '../src/im/dingtalk/config/fleet-config-presence.js';

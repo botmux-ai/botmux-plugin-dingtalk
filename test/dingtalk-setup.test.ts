@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { runDingtalkSetup } from '../src/cli/dingtalk/setup.js';
 import { createDingtalkPrompter } from '../src/cli/dingtalk/prompter.js';
 import plugin from '../src/cli/index.js';

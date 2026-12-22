@@ -1,6 +1,6 @@
 import { createServer, type Server, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'bun:test';
 import { DingtalkDashboard } from '../src/dashboard/dingtalk/index.js';
 import { DingtalkDashboardError } from '../src/dashboard/dingtalk/config.js';
 import { dingtalkConfigId } from '../src/im/dingtalk/config/discovery.js';

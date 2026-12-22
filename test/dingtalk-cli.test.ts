@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { runDingtalkCli, DINGTALK_USAGE } from '../src/cli/dingtalk/command.js';
 import { dingtalkConfigId } from '../src/im/dingtalk/config/discovery.js';
 import { dingtalkFleetMemberName } from '../src/im/dingtalk/contract/fleet-member.js';

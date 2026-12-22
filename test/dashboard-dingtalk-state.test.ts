@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { deriveDingtalkConnectionState, type DingtalkConnectionFacts, type DingtalkControllerMemberRow } from '../src/dashboard/dingtalk/connection-state.js';
 import { DingtalkDashboardManager } from '../src/dashboard/dingtalk/manager.js';
 import { DingtalkDashboardConfig } from '../src/dashboard/dingtalk/config.js';

@@ -3,7 +3,7 @@ import {
   chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   DingtalkDashboardConfig, DingtalkDashboardError, dingtalkConnectionCount, dingtalkRegistry,
 } from '../src/dashboard/dingtalk/config.js';

@@ -1,7 +1,7 @@
 import React from 'react';
 import { configureDingtalkReact } from '../src/dashboard/react-runtime.js';
 import TestRenderer, { act } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import DingtalkPluginDashboard from '../src/dashboard/index.js';
 import {
   dingtalkStore,

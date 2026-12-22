@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 
 /** AST rather than an import-text regex: side effects and import() are edges too. */
 function imports(source: string, filename = 'source.ts'): Array<{ specifier: string; runtime: boolean }> {

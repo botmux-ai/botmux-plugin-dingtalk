@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { DingtalkStream } from '../src/im/dingtalk/protocol/transport.js';
 import { DingtalkHaltedError, ROBOT_TOPIC } from '../src/im/dingtalk/protocol/types.js';
 import { deferred, dingtalkMessage, FakeDingtalkSocket, flushDingtalk } from './helpers/dingtalk.js';

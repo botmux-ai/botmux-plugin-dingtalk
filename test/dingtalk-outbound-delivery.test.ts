@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { DingtalkOutbound } from '../src/im/dingtalk/protocol/outbound.js';
 import { postDingtalkJson } from '../src/im/dingtalk/protocol/http.js';
 import { DingtalkDeliveryUncertainError, DingtalkRequestRejectedError, DingtalkRetryableError, type DingtalkReplyTarget } from '../src/im/dingtalk/protocol/types.js';
