@@ -1,8 +1,8 @@
 // Include this real-Core simulation in the complete bun:test run (41 files /
-// 471 cases):
+// 472 cases):
 //   export BOTMUX_CORE_CHECKOUT=/absolute/path/to/prebuilt/core
 //   bun run test:unit
-// Without it, this test is intentionally skipped (470 passed, 1 skipped).
+// Without it, this test is intentionally skipped (471 passed, 1 skipped).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
